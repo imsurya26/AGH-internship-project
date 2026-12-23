@@ -1,0 +1,200 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { AlertCircle, ChevronDown, GraduationCap, LogOut } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { getInitials } from '../utils/validation';
+
+export default function Navbar() {
+  const { profile, isAdmin, signOut } = useAuth();
+  const navigate = useNavigate();
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState('');
+
+  const menuContainerRef = useRef(null);
+  const triggerRef = useRef(null);
+  const signOutBtnRef = useRef(null);
+
+  useEffect(() => {
+    if (!menuOpen) {
+      return;
+    }
+
+    function handlePointerDown(event) {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(event.target)) {
+        setMenuOpen(false);
+      }
+    }
+
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+        triggerRef.current?.focus();
+      }
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [menuOpen]);
+
+  function handleTriggerKeyDown(event) {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      if (!menuOpen) {
+        setMenuOpen(true);
+      }
+      requestAnimationFrame(() => {
+        signOutBtnRef.current?.focus();
+      });
+    }
+  }
+
+  async function handleSignOut() {
+    if (isSigningOut) {
+      return;
+    }
+
+    setSignOutError('');
+    setIsSigningOut(true);
+
+    try {
+      const result = await signOut();
+      if (result && result.ok === false) {
+        setSignOutError(result.error || 'Unable to sign out. Please try again.');
+        setIsSigningOut(false);
+        return;
+      }
+
+      setMenuOpen(false);
+      navigate('/login', { replace: true });
+    } catch (err) {
+      setSignOutError(err?.message || 'Unable to sign out. Please try again.');
+      setIsSigningOut(false);
+    }
+  }
+
+  const fullName = profile?.full_name?.trim() || '';
+  const email = profile?.email?.trim() || '';
+  const emailPrefix = email ? email.split('@')[0] : '';
+  const triggerLabel = fullName || emailPrefix || 'Account';
+  const initialsSource = fullName || email || 'User';
+  const roleLabel = isAdmin ? 'Admin' : 'Student';
+  const roleDescription = isAdmin ? 'Admin — Full access' : 'Student — Read-only';
+
+  return (
+    <header className="smd-navbar">
+      <div className="smd-container smd-navbar__inner">
+        <div className="smd-brand">
+          <span className="smd-brand__mark" aria-hidden="true">
+            <GraduationCap size={20} strokeWidth={2} />
+          </span>
+          <span className="smd-brand__name">Student Management Dashboard</span>
+        </div>
+
+        <nav aria-label="Primary" className="smd-nav">
+          <Link to="/dashboard" className="smd-nav-link">
+            Dashboard
+          </Link>
+
+          {profile && (
+            <div ref={menuContainerRef} className="smd-profile">
+              <button
+                ref={triggerRef}
+                type="button"
+                className="smd-profile-trigger"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                aria-controls="smd-profile-menu"
+                aria-label={`Account menu for ${fullName || email || 'current user'}, ${roleLabel}`}
+                onClick={() => {
+                  setSignOutError('');
+                  setMenuOpen((prev) => !prev);
+                }}
+                onKeyDown={handleTriggerKeyDown}
+              >
+                <span className="smd-avatar smd-avatar--sm" aria-hidden="true">
+                  {getInitials(initialsSource)}
+                </span>
+                <span className="smd-profile-trigger__name">{triggerLabel}</span>
+                <span
+                  className={
+                    isAdmin
+                      ? 'smd-role-badge smd-role-badge--admin'
+                      : 'smd-role-badge smd-role-badge--student'
+                  }
+                >
+                  {roleLabel}
+                </span>
+                <ChevronDown
+                  size={16}
+                  strokeWidth={2}
+                  aria-hidden="true"
+                  className={
+                    menuOpen
+                      ? 'smd-profile-trigger__chevron smd-profile-trigger__chevron--open'
+                      : 'smd-profile-trigger__chevron'
+                  }
+                />
+              </button>
+
+              {menuOpen && (
+                <div
+                  id="smd-profile-menu"
+                  className="smd-profile-menu"
+                  role="menu"
+                  aria-label="Account options"
+                >
+                  <div className="smd-profile-menu__header">
+                    <p className="smd-profile-menu__name">{fullName || emailPrefix || 'Account'}</p>
+                    {email && <p className="smd-profile-menu__email">{email}</p>}
+                    <p className="smd-profile-menu__role">
+                      <span
+                        className={
+                          isAdmin
+                            ? 'smd-role-badge smd-role-badge--admin'
+                            : 'smd-role-badge smd-role-badge--student'
+                        }
+                      >
+                        {roleDescription}
+                      </span>
+                    </p>
+                  </div>
+
+                  <div className="smd-profile-menu__divider" role="separator" />
+
+                  {signOutError && (
+                    <div className="smd-profile-menu__error" role="alert">
+                      <AlertCircle size={15} aria-hidden="true" />
+                      <span>{signOutError}</span>
+                    </div>
+                  )}
+
+                  <button
+                    ref={signOutBtnRef}
+                    type="button"
+                    role="menuitem"
+                    className="smd-profile-menu__item smd-profile-menu__item--danger"
+                    onClick={handleSignOut}
+                    disabled={isSigningOut}
+                  >
+                    {isSigningOut ? (
+                      <span className="smd-spinner" aria-hidden="true" />
+                    ) : (
+                      <LogOut size={16} strokeWidth={1.85} aria-hidden="true" />
+                    )}
+                    <span>{isSigningOut ? 'Signing out…' : 'Sign out'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </nav>
+      </div>
+    </header>
+  );
+}

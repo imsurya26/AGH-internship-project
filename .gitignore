@@ -1,0 +1,24 @@
+# Environment & secrets (never commit)
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Dependencies & build output
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+dist-ssr/
+*.local
+
+# Archives, logs, OS/editor files
+*.zip
+*.log
+logs/
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea/
