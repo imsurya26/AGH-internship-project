@@ -1,13 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, ChevronDown, GraduationCap, LogOut } from 'lucide-react';
+import { AlertCircle, ChevronDown, GraduationCap, LogOut, Moon, Sun } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { getInitials } from '../utils/validation';
+
+const THEME_STORAGE_KEY = 'smd-theme';
+
+function getInitialTheme() {
+  try {
+    return window.localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
 
 export default function Navbar() {
   const { profile, isAdmin, signOut } = useAuth();
   const navigate = useNavigate();
 
+  const [theme, setTheme] = useState(getInitialTheme);
   const [menuOpen, setMenuOpen] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState('');
@@ -15,6 +26,19 @@ export default function Navbar() {
   const menuContainerRef = useRef(null);
   const triggerRef = useRef(null);
   const signOutBtnRef = useRef(null);
+
+  useEffect(() => {
+    if (theme === 'dark') {
+      document.documentElement.dataset.theme = 'dark';
+    } else {
+      delete document.documentElement.dataset.theme;
+    }
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage failures in restricted browsing contexts.
+    }
+  }, [theme]);
 
   useEffect(() => {
     if (!menuOpen) {
@@ -100,6 +124,21 @@ export default function Navbar() {
           <Link to="/dashboard" className="smd-nav-link">
             Dashboard
           </Link>
+
+          <button
+            type="button"
+            className="smd-theme-toggle"
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            aria-pressed={theme === 'dark'}
+            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+          >
+            {theme === 'dark' ? (
+              <Sun size={18} strokeWidth={1.85} aria-hidden="true" />
+            ) : (
+              <Moon size={18} strokeWidth={1.85} aria-hidden="true" />
+            )}
+          </button>
 
           {profile && (
             <div ref={menuContainerRef} className="smd-profile">

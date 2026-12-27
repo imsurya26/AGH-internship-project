@@ -4,6 +4,8 @@ const express = require('express');
 const cors = require('cors');
 const authRoutes = require('./routes/authRoutes');
 const studentRoutes = require('./routes/studentRoutes');
+const chatRoutes = require('./routes/chatRoutes');
+const { isGroqConfigured } = require('./ai/groqClient');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
@@ -52,9 +54,10 @@ app.get('/', (req, res) => {
   res.status(200).type('text').send('Student Backend is Running!');
 });
 
-// Mount auth routes (GET /auth/me) and modular student REST routes under /students
+// Mount auth routes (GET /auth/me), modular student REST routes, and AI assistant routes
 app.use('/auth', authRoutes);
 app.use('/students', studentRoutes);
+app.use('/chat', chatRoutes);
 
 // 404 handler runs when no route matched; error handler catches forwarded/thrown errors.
 app.use(notFoundHandler);
@@ -66,6 +69,12 @@ const server = app.listen(PORT, HOST, () => {
   if (!isSupabaseConfigured()) {
     console.warn(
       `Warning: Supabase is not configured. Missing/invalid env vars in backend/.env: ${getMissingEnvVars().join(', ')}`
+    );
+  }
+
+  if (!isGroqConfigured()) {
+    console.warn(
+      'Warning: Groq AI assistant is not configured. Missing env var in backend/.env: GROQ_API_KEY'
     );
   }
 });

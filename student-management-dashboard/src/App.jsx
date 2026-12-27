@@ -8,6 +8,7 @@ import ResetPasswordPage from './components/ResetPasswordPage';
 import Navbar from './components/Navbar';
 import Dashboard from './components/Dashboard';
 import Footer from './components/Footer';
+import ChatAssistant from './components/ChatAssistant';
 
 function PublicOnlyRoute({ children }) {
   const { isAuthenticated, isInitializing } = useAuth();
@@ -70,6 +71,7 @@ export default function App() {
                     </div>
                   </main>
                   <Footer />
+                  <ChatAssistant />
                 </div>
               </ProtectedRoute>
             }

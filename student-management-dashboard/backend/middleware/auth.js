@@ -104,6 +104,8 @@ async function requireAuth(req, res, next) {
     email_verified: true,
   };
 
+  // Attach the verified access token strictly in-memory for user-scoped RLS queries (never log it).
+  req.accessToken = token;
   return next();
 }
 
