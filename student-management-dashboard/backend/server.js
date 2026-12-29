@@ -5,6 +5,7 @@ const cors = require('cors');
 const authRoutes = require('./routes/authRoutes');
 const studentRoutes = require('./routes/studentRoutes');
 const chatRoutes = require('./routes/chatRoutes');
+const ragRoutes = require('./routes/ragRoutes');
 const { isGroqConfigured } = require('./ai/groqClient');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
@@ -58,6 +59,7 @@ app.get('/', (req, res) => {
 app.use('/auth', authRoutes);
 app.use('/students', studentRoutes);
 app.use('/chat', chatRoutes);
+app.use('/api/rag', ragRoutes);
 
 // 404 handler runs when no route matched; error handler catches forwarded/thrown errors.
 app.use(notFoundHandler);

@@ -9,6 +9,7 @@ import Navbar from './components/Navbar';
 import Dashboard from './components/Dashboard';
 import Footer from './components/Footer';
 import ChatAssistant from './components/ChatAssistant';
+import RagWorkspace from './components/rag/RagWorkspace';
 
 function PublicOnlyRoute({ children }) {
   const { isAuthenticated, isInitializing } = useAuth();
@@ -72,6 +73,38 @@ export default function App() {
                   </main>
                   <Footer />
                   <ChatAssistant />
+                </div>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/chatbot"
+            element={
+              <ProtectedRoute>
+                <div className="smd-app">
+                  <Navbar />
+                  <main className="smd-main smd-main--workspace">
+                    <div className="smd-container">
+                      <ChatAssistant mode="page" />
+                    </div>
+                  </main>
+                  <Footer />
+                </div>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/rag"
+            element={
+              <ProtectedRoute>
+                <div className="smd-app">
+                  <Navbar />
+                  <main className="smd-main smd-main--workspace">
+                    <div className="smd-container smd-container--wide">
+                      <RagWorkspace />
+                    </div>
+                  </main>
+                  <Footer />
                 </div>
               </ProtectedRoute>
             }

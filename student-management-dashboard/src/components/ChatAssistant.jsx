@@ -61,11 +61,12 @@ function appendUniqueTool(list, name) {
   return [...list, trimmed];
 }
 
-export default function ChatAssistant() {
+export default function ChatAssistant({ mode = 'drawer' }) {
+  const isPageMode = mode === 'page';
   const { accessToken, user, profile, isAdmin, isAuthenticated } = useAuth();
   const userKey = isAuthenticated ? user?.id || profile?.id || null : null;
 
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(isPageMode);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -145,10 +146,10 @@ export default function ChatAssistant() {
       setChatStatus(null);
       setStatusLoading(false);
       setStatusError('');
-      setIsOpen(false);
+      setIsOpen(isPageMode);
       setIsFullscreen(false);
     }
-  }, [userKey, abortStream, abortStatusCheck]);
+  }, [userKey, isPageMode, abortStream, abortStatusCheck]);
 
   useEffect(() => {
     return () => {
@@ -193,13 +194,16 @@ export default function ChatAssistant() {
   }, [userKey, abortStatusCheck]);
 
   useEffect(() => {
-    if (isOpen && userKey && statusFetchedForRef.current !== userKey && !statusLoading && !statusError) {
+    if ((isPageMode || isOpen) && userKey && statusFetchedForRef.current !== userKey && !statusLoading && !statusError) {
       checkStatus();
     }
-  }, [isOpen, userKey, statusLoading, statusError, checkStatus]);
+  }, [isPageMode, isOpen, userKey, statusLoading, statusError, checkStatus]);
 
-  // Focus management: focus composer/close on open, return focus to launcher on close.
+  // Focus management: focus composer/close on open, return focus to launcher on close (drawer mode only).
   useEffect(() => {
+    if (isPageMode) {
+      return;
+    }
     if (isOpen && !wasOpenRef.current) {
       requestAnimationFrame(() => {
         if (textareaRef.current && !textareaRef.current.disabled) {
@@ -214,11 +218,11 @@ export default function ChatAssistant() {
       });
     }
     wasOpenRef.current = isOpen;
-  }, [isOpen]);
+  }, [isPageMode, isOpen]);
 
-  // Escape stops active generation first; otherwise closes the panel.
+  // Escape stops active generation first; otherwise closes the drawer panel.
   useEffect(() => {
-    if (!isOpen) {
+    if (!isPageMode && !isOpen) {
       return undefined;
     }
 
@@ -226,29 +230,31 @@ export default function ChatAssistant() {
       if (event.key !== 'Escape') {
         return;
       }
-      event.preventDefault();
-      event.stopPropagation();
       if (isStreaming) {
+        event.preventDefault();
+        event.stopPropagation();
         abortStream();
-      } else {
+      } else if (!isPageMode) {
+        event.preventDefault();
+        event.stopPropagation();
         setIsOpen(false);
       }
     }
 
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isStreaming, abortStream]);
+  }, [isPageMode, isOpen, isStreaming, abortStream]);
 
   // Auto-scroll only when the user is already near the bottom.
   useEffect(() => {
     const el = scrollAreaRef.current;
-    if (!el || !isOpen) {
+    if (!el || (!isPageMode && !isOpen)) {
       return;
     }
     if (isNearBottomRef.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages, statusText, isOpen, isStreaming]);
+  }, [messages, statusText, isPageMode, isOpen, isStreaming]);
 
   // Auto-size textarea smoothly up to CSS max-height.
   useEffect(() => {
@@ -258,7 +264,7 @@ export default function ChatAssistant() {
     }
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
-  }, [draft, isOpen]);
+  }, [draft, isPageMode, isOpen]);
 
   function handleTranscriptScroll() {
     const el = scrollAreaRef.current;
@@ -538,9 +544,11 @@ export default function ChatAssistant() {
   const canSubmit = !composerDisabled && isConfigured && draft.trim().length > 0 && charCount <= MAX_MESSAGE_LENGTH;
   const showJumpToLatest = isScrolledUp && isStreaming && messages.length > 0;
 
+  const panelVisible = isPageMode || isOpen;
+
   return (
-    <div className="smd-chat-root">
-      {!isOpen && (
+    <div className={isPageMode ? 'smd-chat-root smd-chat-root--page' : 'smd-chat-root'}>
+      {!isPageMode && !isOpen && (
         <button
           ref={launcherRef}
           type="button"
@@ -556,9 +564,9 @@ export default function ChatAssistant() {
         </button>
       )}
 
-      {isOpen && (
+      {panelVisible && (
         <>
-          {(isFullscreen || isMobile) && (
+          {!isPageMode && (isFullscreen || isMobile) && (
             <div
               className="smd-chat-backdrop"
               aria-hidden="true"
@@ -572,20 +580,28 @@ export default function ChatAssistant() {
 
           <aside
             id="smd-chat-panel"
-            role="dialog"
-            aria-modal={isFullscreen || isMobile}
+            role={isPageMode ? 'region' : 'dialog'}
+            aria-modal={isPageMode ? undefined : isFullscreen || isMobile}
             aria-labelledby="smd-chat-title"
             className={
-              isFullscreen
-                ? 'smd-chat-panel smd-chat-panel--fullscreen'
-                : 'smd-chat-panel'
+              isPageMode
+                ? 'smd-chat-panel smd-chat-panel--page'
+                : isFullscreen
+                  ? 'smd-chat-panel smd-chat-panel--fullscreen'
+                  : 'smd-chat-panel'
             }
           >
             <header className="smd-chat-header">
               <div className="smd-chat-header__copy">
-                <h2 id="smd-chat-title" className="smd-chat-header__title">
-                  Student Intelligence Assistant
-                </h2>
+                {isPageMode ? (
+                  <h1 id="smd-chat-title" className="smd-chat-header__title smd-chat-header__title--page">
+                    Student Intelligence Assistant
+                  </h1>
+                ) : (
+                  <h2 id="smd-chat-title" className="smd-chat-header__title">
+                    Student Intelligence Assistant
+                  </h2>
+                )}
                 <div className="smd-chat-header__meta">
                   <span className="smd-chat-pill">Read-only</span>
                   {isConfigured && chatStatus.model && (
@@ -608,30 +624,34 @@ export default function ChatAssistant() {
                   <RotateCcw size={16} strokeWidth={2} aria-hidden="true" />
                 </button>
 
-                <button
-                  type="button"
-                  className="smd-chat-icon-btn smd-chat-fullscreen-btn"
-                  onClick={() => setIsFullscreen((prev) => !prev)}
-                  aria-label={isFullscreen ? 'Exit full screen' : 'Expand to full screen'}
-                  title={isFullscreen ? 'Exit full screen' : 'Expand to full screen'}
-                >
-                  {isFullscreen ? (
-                    <Minimize2 size={16} strokeWidth={2} aria-hidden="true" />
-                  ) : (
-                    <Maximize2 size={16} strokeWidth={2} aria-hidden="true" />
-                  )}
-                </button>
+                {!isPageMode && (
+                  <button
+                    type="button"
+                    className="smd-chat-icon-btn smd-chat-fullscreen-btn"
+                    onClick={() => setIsFullscreen((prev) => !prev)}
+                    aria-label={isFullscreen ? 'Exit full screen' : 'Expand to full screen'}
+                    title={isFullscreen ? 'Exit full screen' : 'Expand to full screen'}
+                  >
+                    {isFullscreen ? (
+                      <Minimize2 size={16} strokeWidth={2} aria-hidden="true" />
+                    ) : (
+                      <Maximize2 size={16} strokeWidth={2} aria-hidden="true" />
+                    )}
+                  </button>
+                )}
 
-                <button
-                  ref={closeBtnRef}
-                  type="button"
-                  className="smd-chat-icon-btn"
-                  onClick={() => setIsOpen(false)}
-                  aria-label="Close assistant"
-                  title="Close"
-                >
-                  <X size={18} strokeWidth={2} aria-hidden="true" />
-                </button>
+                {!isPageMode && (
+                  <button
+                    ref={closeBtnRef}
+                    type="button"
+                    className="smd-chat-icon-btn"
+                    onClick={() => setIsOpen(false)}
+                    aria-label="Close assistant"
+                    title="Close"
+                  >
+                    <X size={18} strokeWidth={2} aria-hidden="true" />
+                  </button>
+                )}
               </div>
             </header>
 

@@ -20,6 +20,8 @@ node_modules
 dist
 dist-ssr
 *.local
+backend/.cache
+.cache
 
 # Editor directories and files
 .vscode/*

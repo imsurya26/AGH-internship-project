@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import { AlertCircle, ChevronDown, GraduationCap, LogOut, Moon, Sun } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { getInitials } from '../utils/validation';
@@ -121,27 +121,51 @@ export default function Navbar() {
         </div>
 
         <nav aria-label="Primary" className="smd-nav">
-          <Link to="/dashboard" className="smd-nav-link">
-            Dashboard
-          </Link>
+          <div className="smd-nav__links">
+            <NavLink
+              to="/dashboard"
+              className={({ isActive }) =>
+                isActive ? 'smd-nav-link smd-nav-link--active' : 'smd-nav-link'
+              }
+            >
+              Dashboard
+            </NavLink>
+            <NavLink
+              to="/chatbot"
+              className={({ isActive }) =>
+                isActive ? 'smd-nav-link smd-nav-link--active' : 'smd-nav-link'
+              }
+            >
+              AI Chatbot
+            </NavLink>
+            <NavLink
+              to="/rag"
+              className={({ isActive }) =>
+                isActive ? 'smd-nav-link smd-nav-link--active' : 'smd-nav-link'
+              }
+            >
+              RAG
+            </NavLink>
+          </div>
 
-          <button
-            type="button"
-            className="smd-theme-toggle"
-            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            aria-pressed={theme === 'dark'}
-            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-          >
-            {theme === 'dark' ? (
-              <Sun size={18} strokeWidth={1.85} aria-hidden="true" />
-            ) : (
-              <Moon size={18} strokeWidth={1.85} aria-hidden="true" />
-            )}
-          </button>
+          <div className="smd-nav__controls">
+            <button
+              type="button"
+              className="smd-theme-toggle"
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              aria-pressed={theme === 'dark'}
+              title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+            >
+              {theme === 'dark' ? (
+                <Sun size={18} strokeWidth={1.85} aria-hidden="true" />
+              ) : (
+                <Moon size={18} strokeWidth={1.85} aria-hidden="true" />
+              )}
+            </button>
 
-          {profile && (
-            <div ref={menuContainerRef} className="smd-profile">
+            {profile && (
+              <div ref={menuContainerRef} className="smd-profile">
               <button
                 ref={triggerRef}
                 type="button"
@@ -232,6 +256,7 @@ export default function Navbar() {
               )}
             </div>
           )}
+          </div>
         </nav>
       </div>
     </header>
