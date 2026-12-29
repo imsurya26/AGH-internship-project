@@ -483,8 +483,8 @@ export default function RagChat({
               isUnconfigured
                 ? 'Configure GROQ_API_KEY in backend/.env to start'
                 : !hasSelection
-                  ? 'Select at least 1 Ready document to ask a question'
-                  : 'Ask about your selected documents… (Enter to send)'
+                  ? 'Select a Ready document first…'
+                  : 'Ask about selected documents…'
             }
             onChange={(event) => onDraftChange(event.target.value)}
             onKeyDown={handleKeyDown}

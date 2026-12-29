@@ -10,7 +10,7 @@ Projects completed during the **AGH Winter Internship — AI Full Stack Developm
 
 ## Quick Start — Student Management Dashboard
 
-See [`student-management-dashboard/README.md`](./student-management-dashboard/README.md) for full Supabase setup, SQL migrations, environment variable templates, supported file formats, and API endpoint documentation. See [`AI_ARCHITECTURE.md`](./student-management-dashboard/AI_ARCHITECTURE.md) for the student-DB AI design and [`TEST_REPORT.md`](./student-management-dashboard/TEST_REPORT.md) for RAG evaluation and security verification results.
+See [`student-management-dashboard/README.md`](./student-management-dashboard/README.md) for full Supabase setup, SQL migrations, environment variable templates, supported file formats, and API endpoint documentation. See [`docs/AI_ARCHITECTURE.md`](./student-management-dashboard/docs/AI_ARCHITECTURE.md) for the student-DB AI design and [`TEST_REPORT.md`](./student-management-dashboard/TEST_REPORT.md) for final closure verification results.
 
 ```bash
 # Terminal 1 — Backend (http://localhost:3000)
