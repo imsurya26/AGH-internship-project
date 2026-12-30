@@ -6,6 +6,8 @@ const authRoutes = require('./routes/authRoutes');
 const studentRoutes = require('./routes/studentRoutes');
 const chatRoutes = require('./routes/chatRoutes');
 const ragRoutes = require('./routes/ragRoutes');
+const academicsRoutes = require('./routes/academicsRoutes');
+const opsRoutes = require('./routes/opsRoutes');
 const { isGroqConfigured } = require('./ai/groqClient');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
@@ -55,11 +57,15 @@ app.get('/', (req, res) => {
   res.status(200).type('text').send('Student Backend is Running!');
 });
 
-// Mount auth routes (GET /auth/me), modular student REST routes, and AI assistant routes
+// Mount auth routes (GET /auth/me), modular student REST routes, SIS APIs, and AI/RAG routes
 app.use('/auth', authRoutes);
 app.use('/students', studentRoutes);
+app.use('/api/students', studentRoutes);
 app.use('/chat', chatRoutes);
+app.use('/api/chat', chatRoutes);
 app.use('/api/rag', ragRoutes);
+app.use('/api', academicsRoutes);
+app.use('/api', opsRoutes);
 
 // 404 handler runs when no route matched; error handler catches forwarded/thrown errors.
 app.use(notFoundHandler);

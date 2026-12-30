@@ -1,4 +1,11 @@
 const { createUserScopedClient } = require('../config/supabase');
+const {
+  calculateAttendanceSummary,
+  computeGrade,
+  calculateGpa,
+  DEFAULT_ATTENDANCE_SETTINGS,
+  DEFAULT_GRADING_SCALE,
+} = require('../utils/sisHelpers');
 
 const MAX_SCAN_ROWS = 10000;
 const SCAN_PAGE_SIZE = 1000;
@@ -14,6 +21,10 @@ const ALLOWED_TOOL_NAMES = Object.freeze([
   'get_dashboard_summary',
   'search_students',
   'get_student_details',
+  'get_attendance_overview',
+  'get_academic_performance',
+  'get_upcoming_deadlines',
+  'get_announcements',
 ]);
 
 // Concise OpenAI-compatible function schemas to keep prompt token usage low.
@@ -89,6 +100,64 @@ const TOOL_DEFINITIONS = Object.freeze([
           id: { type: ['integer', 'null'], minimum: 1, description: 'Positive ID or null.' },
           name: { type: ['string', 'null'], description: 'Exact name or null.' },
           include_contact: { type: ['boolean', 'null'], description: 'True only if user requested email/phone.' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_attendance_overview',
+      description: 'Read-only attendance summary (optional student_id or subject_code). RLS-scoped.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          student_id: { type: ['integer', 'null'], minimum: 1, description: 'Student ID or null.' },
+          subject_code: { type: ['string', 'null'], description: 'Exact subject code or null.' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_academic_performance',
+      description: 'Read-only marks, subject averages, and GPA on generic 10-pt scale. RLS-scoped.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          student_id: { type: ['integer', 'null'], minimum: 1, description: 'Student ID or null.' },
+          subject_code: { type: ['string', 'null'], description: 'Exact subject code or null.' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_upcoming_deadlines',
+      description: 'Upcoming assignments and academic events within days_ahead (default 14).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          days_ahead: { type: ['integer', 'null'], minimum: 1, maximum: 90, description: '1-90, default 14.' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_announcements',
+      description: 'Recent active campus announcements (default 5, max 15).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          limit: { type: ['integer', 'null'], minimum: 1, maximum: 15, description: '1-15, default 5.' },
         },
       },
     },
@@ -261,6 +330,59 @@ function validateToolArgs(toolName, rawArgs) {
       valid: true,
       args: { name: name.value, include_contact: args.include_contact === true },
     };
+  }
+
+  if (toolName === 'get_attendance_overview' || toolName === 'get_academic_performance') {
+    if (!hasOnlyAllowedKeys(args, ['student_id', 'subject_code'])) {
+      return { valid: false, message: `Unexpected argument for ${toolName}.` };
+    }
+    const studentId =
+      args.student_id === undefined || args.student_id === null
+        ? { ok: true, value: undefined }
+        : Number.isSafeInteger(args.student_id) && args.student_id > 0
+          ? { ok: true, value: args.student_id }
+          : { ok: false, message: 'student_id must be a positive integer.' };
+    if (!studentId.ok) return { valid: false, message: studentId.message };
+
+    const subjectCode = normalizeOptionalString(args.subject_code, 'subject_code', {
+      min: 2,
+      max: 24,
+    });
+    if (!subjectCode.ok) return { valid: false, message: subjectCode.message };
+
+    return {
+      valid: true,
+      args: {
+        ...(studentId.value !== undefined ? { student_id: studentId.value } : {}),
+        ...(subjectCode.value !== undefined ? { subject_code: subjectCode.value } : {}),
+      },
+    };
+  }
+
+  if (toolName === 'get_upcoming_deadlines') {
+    if (!hasOnlyAllowedKeys(args, ['days_ahead'])) {
+      return { valid: false, message: 'Unexpected argument for get_upcoming_deadlines.' };
+    }
+    const daysAhead = normalizeOptionalInteger(args.days_ahead, 'days_ahead', {
+      min: 1,
+      max: 90,
+      defaultValue: 14,
+    });
+    if (!daysAhead.ok) return { valid: false, message: daysAhead.message };
+    return { valid: true, args: { days_ahead: daysAhead.value } };
+  }
+
+  if (toolName === 'get_announcements') {
+    if (!hasOnlyAllowedKeys(args, ['limit'])) {
+      return { valid: false, message: 'Unexpected argument for get_announcements.' };
+    }
+    const limit = normalizeOptionalInteger(args.limit, 'limit', {
+      min: 1,
+      max: 15,
+      defaultValue: 5,
+    });
+    if (!limit.ok) return { valid: false, message: limit.message };
+    return { valid: true, args: { limit: limit.value } };
   }
 
   return { valid: false, message: 'Requested tool is not permitted.' };
@@ -640,6 +762,318 @@ async function executeStudentTool({
         status: 'ok',
         scope,
         student: matches[0],
+        retrieved_at: retrievedAt,
+      };
+    }
+
+    if (name === 'get_attendance_overview') {
+      const academicScope =
+        user?.role === 'admin' || user?.role === 'faculty' ? 'staff_scoped' : 'own_record_only';
+
+      let subjectFilter = null;
+      const { data: subjectsData, error: subjErr } = await client
+        .from('subjects')
+        .select('id, code, name')
+        .order('code', { ascending: true });
+      checkAborted(signal);
+      if (subjErr) return mapSafeToolDbError(subjErr);
+      const subjectMap = new Map((subjectsData || []).map((s) => [s.id, s]));
+
+      if (args.subject_code) {
+        const lowerCode = args.subject_code.toLowerCase();
+        subjectFilter = (subjectsData || []).find((s) => s.code.toLowerCase() === lowerCode) || null;
+        if (!subjectFilter) {
+          return {
+            status: 'not_found',
+            scope: academicScope,
+            message: `No subject found with code "${args.subject_code}".`,
+            retrieved_at: retrievedAt,
+          };
+        }
+      }
+
+      const { data: settingRow } = await client
+        .from('app_settings')
+        .select('value')
+        .eq('key', 'low_attendance_threshold')
+        .maybeSingle();
+      const attSettings =
+        settingRow?.value && typeof settingRow.value === 'object'
+          ? {
+              percent: Number.isFinite(Number(settingRow.value.percent))
+                ? Number(settingRow.value.percent)
+                : DEFAULT_ATTENDANCE_SETTINGS.percent,
+              lateCountsAsPresent:
+                typeof settingRow.value.lateCountsAsPresent === 'boolean'
+                  ? settingRow.value.lateCountsAsPresent
+                  : DEFAULT_ATTENDANCE_SETTINGS.lateCountsAsPresent,
+              excusedExcluded:
+                typeof settingRow.value.excusedExcluded === 'boolean'
+                  ? settingRow.value.excusedExcluded
+                  : DEFAULT_ATTENDANCE_SETTINGS.excusedExcluded,
+            }
+          : { ...DEFAULT_ATTENDANCE_SETTINGS };
+
+      let sessQuery = client
+        .from('attendance_sessions')
+        .select('id, subject_id, session_date')
+        .order('session_date', { ascending: false })
+        .limit(1000);
+      if (subjectFilter) sessQuery = sessQuery.eq('subject_id', subjectFilter.id);
+
+      const { data: sessions, error: sessErr } = await sessQuery;
+      checkAborted(signal);
+      if (sessErr) return mapSafeToolDbError(sessErr);
+
+      const sessionMap = new Map((sessions || []).map((s) => [s.id, s]));
+      const sessionIds = Array.from(sessionMap.keys());
+      if (sessionIds.length === 0) {
+        return {
+          status: 'ok',
+          scope: academicScope,
+          overall: calculateAttendanceSummary([], attSettings),
+          by_subject: [],
+          retrieved_at: retrievedAt,
+        };
+      }
+
+      let recQuery = client
+        .from('attendance_records')
+        .select('session_id, student_id, status')
+        .in('session_id', sessionIds)
+        .limit(2000);
+      if (args.student_id !== undefined) recQuery = recQuery.eq('student_id', args.student_id);
+
+      const { data: records, error: recErr } = await recQuery;
+      checkAborted(signal);
+      if (recErr) return mapSafeToolDbError(recErr);
+
+      const recs = Array.isArray(records) ? records : [];
+      const bySubj = new Map();
+      for (const r of recs) {
+        const sess = sessionMap.get(r.session_id);
+        if (!sess) continue;
+        if (!bySubj.has(sess.subject_id)) bySubj.set(sess.subject_id, []);
+        bySubj.get(sess.subject_id).push(r);
+      }
+
+      const bySubject = Array.from(bySubj.entries())
+        .map(([subjectId, list]) => {
+          const subj = subjectMap.get(subjectId);
+          const s = calculateAttendanceSummary(list, attSettings);
+          return {
+            code: subj?.code || `#${subjectId}`,
+            name: subj?.name || 'Unknown Subject',
+            percentage: s.percentage,
+            counted_sessions: s.countedTotal,
+            present: s.present,
+            absent: s.absent,
+            late: s.late,
+            below_threshold: s.belowThreshold,
+          };
+        })
+        .sort((a, b) => a.code.localeCompare(b.code));
+
+      return {
+        status: 'ok',
+        scope: academicScope,
+        filters: {
+          student_id: args.student_id ?? null,
+          subject_code: subjectFilter ? subjectFilter.code : null,
+        },
+        overall: calculateAttendanceSummary(recs, attSettings),
+        by_subject: bySubject.slice(0, 15),
+        retrieved_at: retrievedAt,
+      };
+    }
+
+    if (name === 'get_academic_performance') {
+      const academicScope =
+        user?.role === 'admin' || user?.role === 'faculty' ? 'staff_scoped' : 'own_record_only';
+
+      const [subjRes, assessRes, scaleRes] = await Promise.all([
+        client.from('subjects').select('id, code, name, credits'),
+        client.from('assessments').select('id, subject_id, title, exam_type, max_marks, assessment_date'),
+        client.from('app_settings').select('value').eq('key', 'grading_scale').maybeSingle(),
+      ]);
+      checkAborted(signal);
+      if (subjRes.error) return mapSafeToolDbError(subjRes.error);
+      if (assessRes.error) return mapSafeToolDbError(assessRes.error);
+
+      const scale =
+        scaleRes?.data?.value && typeof scaleRes.data.value === 'object'
+          ? {
+              label: scaleRes.data.value.label || DEFAULT_GRADING_SCALE.label,
+              passMin: Number.isFinite(Number(scaleRes.data.value.passMin))
+                ? Number(scaleRes.data.value.passMin)
+                : DEFAULT_GRADING_SCALE.passMin,
+              bands:
+                Array.isArray(scaleRes.data.value.bands) && scaleRes.data.value.bands.length > 0
+                  ? scaleRes.data.value.bands
+                  : DEFAULT_GRADING_SCALE.bands,
+            }
+          : { ...DEFAULT_GRADING_SCALE };
+
+      const subjects = subjRes.data || [];
+      const subjectMap = new Map(subjects.map((s) => [s.id, s]));
+      let targetSubject = null;
+      if (args.subject_code) {
+        const lowerCode = args.subject_code.toLowerCase();
+        targetSubject = subjects.find((s) => s.code.toLowerCase() === lowerCode) || null;
+        if (!targetSubject) {
+          return {
+            status: 'not_found',
+            scope: academicScope,
+            message: `No subject found with code "${args.subject_code}".`,
+            retrieved_at: retrievedAt,
+          };
+        }
+      }
+
+      const assessments = (assessRes.data || []).filter(
+        (a) => !targetSubject || a.subject_id === targetSubject.id
+      );
+      const assessMap = new Map(assessments.map((a) => [a.id, a]));
+      const assessIds = Array.from(assessMap.keys());
+
+      if (assessIds.length === 0) {
+        return {
+          status: 'ok',
+          scope: academicScope,
+          grading_scale: scale.label,
+          average_percentage: null,
+          gpa: null,
+          subjects: [],
+          retrieved_at: retrievedAt,
+        };
+      }
+
+      let marksQuery = client
+        .from('marks')
+        .select('assessment_id, student_id, obtained_marks')
+        .in('assessment_id', assessIds)
+        .limit(2000);
+      if (args.student_id !== undefined) marksQuery = marksQuery.eq('student_id', args.student_id);
+
+      const { data: marksData, error: marksErr } = await marksQuery;
+      checkAborted(signal);
+      if (marksErr) return mapSafeToolDbError(marksErr);
+
+      const marks = Array.isArray(marksData) ? marksData : [];
+      const allPcts = [];
+      const bySubj = new Map();
+
+      for (const m of marks) {
+        const assess = assessMap.get(m.assessment_id);
+        if (!assess || Number(assess.max_marks) <= 0) continue;
+        const pct = (Number(m.obtained_marks) / Number(assess.max_marks)) * 100;
+        if (!Number.isFinite(pct)) continue;
+        allPcts.push(pct);
+
+        if (!bySubj.has(assess.subject_id)) {
+          bySubj.set(assess.subject_id, { pcts: [], credits: Number(subjectMap.get(assess.subject_id)?.credits || 0) });
+        }
+        bySubj.get(assess.subject_id).pcts.push(pct);
+      }
+
+      const subjectSummaries = Array.from(bySubj.entries()).map(([subjectId, entry]) => {
+        const subj = subjectMap.get(subjectId);
+        const avgPct = Math.round((entry.pcts.reduce((a, b) => a + b, 0) / entry.pcts.length) * 100) / 100;
+        const gradeInfo = computeGrade(avgPct, scale);
+        return {
+          code: subj?.code || `#${subjectId}`,
+          name: subj?.name || 'Unknown Subject',
+          credits: entry.credits,
+          average_percentage: avgPct,
+          percentage: avgPct,
+          graded_count: entry.pcts.length,
+          grade: gradeInfo.grade,
+        };
+      });
+
+      const avgAll =
+        allPcts.length > 0
+          ? Math.round((allPcts.reduce((a, b) => a + b, 0) / allPcts.length) * 100) / 100
+          : null;
+
+      return {
+        status: 'ok',
+        scope: academicScope,
+        filters: {
+          student_id: args.student_id ?? null,
+          subject_code: targetSubject ? targetSubject.code : null,
+        },
+        grading_scale: scale.label,
+        total_mark_entries: marks.length,
+        average_percentage: avgAll,
+        gpa: calculateGpa(subjectSummaries, scale),
+        subjects: subjectSummaries
+          .sort((a, b) => a.code.localeCompare(b.code))
+          .slice(0, 15)
+          .map(({ percentage, ...rest }) => rest),
+        retrieved_at: retrievedAt,
+      };
+    }
+
+    if (name === 'get_upcoming_deadlines') {
+      const now = new Date();
+      const end = new Date(now.getTime());
+      end.setUTCDate(end.getUTCDate() + args.days_ahead);
+      const nowIso = now.toISOString();
+      const endIso = end.toISOString();
+
+      const [assignRes, eventRes] = await Promise.all([
+        client
+          .from('assignments')
+          .select('id, title, due_date, max_marks')
+          .eq('archived', false)
+          .gte('due_date', nowIso)
+          .lte('due_date', endIso)
+          .order('due_date', { ascending: true })
+          .limit(15),
+        client
+          .from('academic_events')
+          .select('id, title, event_type, start_date, end_date')
+          .gte('start_date', nowIso)
+          .lte('start_date', endIso)
+          .order('start_date', { ascending: true })
+          .limit(15),
+      ]);
+      checkAborted(signal);
+      if (assignRes.error) return mapSafeToolDbError(assignRes.error);
+      if (eventRes.error) return mapSafeToolDbError(eventRes.error);
+
+      return {
+        status: 'ok',
+        days_ahead: args.days_ahead,
+        assignments: assignRes.data || [],
+        events: eventRes.data || [],
+        retrieved_at: retrievedAt,
+      };
+    }
+
+    if (name === 'get_announcements') {
+      const { data, error } = await client
+        .from('announcements')
+        .select('id, title, body, scope, is_important, created_at')
+        .eq('archived', false)
+        .order('is_important', { ascending: false })
+        .order('created_at', { ascending: false })
+        .limit(args.limit);
+      checkAborted(signal);
+      if (error) return mapSafeToolDbError(error);
+
+      return {
+        status: 'ok',
+        count: Array.isArray(data) ? data.length : 0,
+        announcements: (data || []).map((a) => ({
+          id: a.id,
+          title: a.title,
+          body: String(a.body || '').slice(0, 300),
+          scope: a.scope,
+          is_important: a.is_important,
+          created_at: a.created_at,
+        })),
         retrieved_at: retrievedAt,
       };
     }

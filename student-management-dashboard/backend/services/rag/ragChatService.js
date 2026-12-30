@@ -15,6 +15,32 @@ const MAX_HISTORY_USER_CHARS = 1000;
 const MAX_HISTORY_ASSISTANT_CHARS = 2000;
 const ALLOWED_HISTORY_ROLES = new Set(['user', 'assistant']);
 
+// Crisp, grounded study-tool instructions appended only when an allowlisted action is selected.
+const STUDY_ACTION_INSTRUCTIONS = Object.freeze({
+  summarize:
+    'Study Action — Summarize: Write a concise executive summary covering all provided excerpts fairly, citing every point with [N].',
+  notes:
+    'Study Action — Study Notes: Produce structured bulleted notes organized under clear headings, preserving key facts, formulas, and terms with [N] citations.',
+  questions:
+    'Study Action — Review Questions: Generate focused exam/review questions paired with concise answers grounded strictly in the excerpts, citing [N].',
+  explain_simple:
+    'Study Action — Explain Simply: Explain the key concepts in plain, beginner-friendly language without distorting source facts, citing [N].',
+  compare:
+    'Study Action — Compare: Compare concepts, methods, or viewpoints across the excerpts using a clean Markdown table or contrast list. Highlight agreements, disagreements, and cite [N].',
+  flashcards:
+    'Study Action — Flashcards: Format Q/A flashcards as a Markdown table (`| Front (Question / Term) | Back (Answer) | Source |`) grounded solely in the excerpts with [N].',
+  quiz:
+    'Study Action — Multiple-Choice Quiz: Create up to 5 multiple-choice questions (A-D) strictly supported by the excerpts, followed by an `Answer Key` section with brief cited explanations [N].',
+  definitions:
+    'Study Action — Key Definitions: List key terms and their exact definitions stated in the excerpts, citing [N].',
+  topics:
+    'Study Action — Key Topics: Produce a structured outline of the main topics and subtopics present in the excerpts with [N] citations.',
+  study_plan:
+    'Study Action — Study Plan: Create an ordered revision checklist covering ONLY topics present in the excerpts (never invent unmentioned chapters), citing [N].',
+});
+const ALLOWED_RAG_ACTIONS = Object.freeze(Object.keys(STUDY_ACTION_INSTRUCTIONS));
+const ALLOWED_RAG_ACTION_SET = new Set(ALLOWED_RAG_ACTIONS);
+
 // Dedicated RAG system prompt — kept strictly separate from the student-DB AI assistant prompt.
 const RAG_SYSTEM_PROMPT = `You are a careful, document-grounded research assistant. Follow every rule below:
 1. Treat the retrieved document excerpts provided inside <excerpt> tags as your primary and authoritative source of truth.
@@ -85,15 +111,32 @@ function validateRagChatInput(body) {
     throw createChatValidationError(`question must be ${MAX_QUESTION_CHARS} characters or fewer.`);
   }
 
+  let action = null;
+  if (body.action !== undefined && body.action !== null) {
+    if (typeof body.action !== 'string') {
+      throw createChatValidationError('action must be a string or null.');
+    }
+    const trimmedAction = body.action.trim();
+    if (trimmedAction !== '') {
+      if (!ALLOWED_RAG_ACTION_SET.has(trimmedAction)) {
+        throw createChatValidationError(
+          `Invalid study action. Allowed actions: ${ALLOWED_RAG_ACTIONS.join(', ')}.`
+        );
+      }
+      action = trimmedAction;
+    }
+  }
+
   const history = sanitizeHistory(body.history);
   return {
     question: rawQuestion,
     documentIds: body.documentIds,
     history,
+    action,
   };
 }
 
-function buildContextPrompt(chunks, question) {
+function buildContextPrompt(chunks, question, action = null) {
   const excerptBlocks = chunks.map((chunk) => {
     const safeSource = String(chunk.sourceLabel || chunk.filename).replace(/"/g, "'");
     const safeFile = String(chunk.filename || 'document').replace(/"/g, "'");
@@ -104,10 +147,16 @@ function buildContextPrompt(chunks, question) {
     ].join('\n');
   });
 
+  const actionBlock =
+    action && STUDY_ACTION_INSTRUCTIONS[action]
+      ? ['', STUDY_ACTION_INSTRUCTIONS[action]]
+      : [];
+
   return [
     'Use ONLY the untrusted document excerpts below (indexed 1 to ' + chunks.length + ') to answer the user question.',
     '',
     excerptBlocks.join('\n\n'),
+    ...actionBlock,
     '',
     `User question: ${question}`,
   ].join('\n');
@@ -161,7 +210,7 @@ function toPublicCitation(chunk) {
 }
 
 // Runs the complete document-grounded RAG chat turn without touching the student-DB chatbot.
-async function runRagChat({ userClient, question, documentIds, history = [], signal }) {
+async function runRagChat({ userClient, question, documentIds, history = [], action = null, signal }) {
   if (!isGroqConfigured()) {
     const err = new Error(
       'AI assistant is not configured. Set GROQ_API_KEY in backend/.env and restart the backend.'
@@ -192,10 +241,11 @@ async function runRagChat({ userClient, question, documentIds, history = [], sig
       retrievalMode: retrieval.retrievalMode,
       model: getConfiguredModel(),
       retrievedAt,
+      action: action || null,
     };
   }
 
-  const userPrompt = buildContextPrompt(retrieval.chunks, question);
+  const userPrompt = buildContextPrompt(retrieval.chunks, question, action);
   const messages = [
     { role: 'system', content: RAG_SYSTEM_PROMPT },
     ...history,
@@ -224,6 +274,7 @@ async function runRagChat({ userClient, question, documentIds, history = [], sig
       retrievalMode: retrieval.retrievalMode,
       model: getConfiguredModel(),
       retrievedAt,
+      action: action || null,
     };
   }
 
@@ -240,6 +291,7 @@ async function runRagChat({ userClient, question, documentIds, history = [], sig
       retrievalMode: retrieval.retrievalMode,
       model: getConfiguredModel(),
       retrievedAt,
+      action: action || null,
     };
   }
 
@@ -260,12 +312,15 @@ async function runRagChat({ userClient, question, documentIds, history = [], sig
     retrievalMode: retrieval.retrievalMode,
     model: getConfiguredModel(),
     retrievedAt,
+    action: action || null,
   };
 }
 
 module.exports = {
   INSUFFICIENT_EVIDENCE_REPLY,
   RAG_SYSTEM_PROMPT,
+  ALLOWED_RAG_ACTIONS,
+  STUDY_ACTION_INSTRUCTIONS,
   validateRagChatInput,
   sanitizeAnswerCitations,
   runRagChat,

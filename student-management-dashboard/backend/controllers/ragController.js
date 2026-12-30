@@ -176,7 +176,7 @@ async function askRagChat(req, res, next) {
   req.on('aborted', cancelIfActive);
 
   try {
-    const { question, documentIds, history } = validateRagChatInput(req.body);
+    const { question, documentIds, history, action } = validateRagChatInput(req.body);
     const userClient = createUserScopedClient(req.accessToken);
 
     const responsePayload = await runRagChat({
@@ -184,6 +184,7 @@ async function askRagChat(req, res, next) {
       question,
       documentIds,
       history,
+      action,
       signal: abortController.signal,
     });
 

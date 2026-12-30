@@ -24,7 +24,7 @@ let supabaseClient = null;
 // when backend/.env omits the publishable/anon key. Never reads server secrets from ../.env.
 function readFrontendPublishableKeyFallback() {
   try {
-    const frontendEnvPath = path.join(__dirname, '..', '..', '.env');
+    const frontendEnvPath = path.join(__dirname, '..', '..', 'frontend', '.env');
     if (!fs.existsSync(frontendEnvPath)) {
       return '';
     }

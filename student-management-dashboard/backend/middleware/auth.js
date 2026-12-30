@@ -96,11 +96,18 @@ async function requireAuth(req, res, next) {
   }
 
   // Default strictly to the least-privileged role if the profile row is missing or invalid.
+  const verifiedRole =
+    profile?.role === 'admin'
+      ? 'admin'
+      : profile?.role === 'faculty'
+        ? 'faculty'
+        : 'student';
+
   req.user = {
     id: userData.user.id,
     email: userData.user.email || '',
     full_name: profile?.full_name || '',
-    role: profile?.role === 'admin' ? 'admin' : 'student',
+    role: verifiedRole,
     email_verified: true,
   };
 

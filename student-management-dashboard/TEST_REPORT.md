@@ -1,72 +1,88 @@
-# Final Project Closure — Test & Verification Report
+# Student Management System (SIS) — Test & Verification Report
 
-**Date:** 2026-12-29
+**Date:** 2026-12-30
 **Repository:** [imsurya26/AGH-internship-project](https://github.com/imsurya26/AGH-internship-project) (`main`)
-**Stack:** React 19, Vite 8, Express 5, Supabase PostgreSQL 17 + `pgvector` `0.8.2` + Auth/RLS, Groq (`openai/gpt-oss-120b`), Transformers.js (`Xenova/paraphrase-multilingual-MiniLM-L12-v2`, 384 dims), Tesseract.js OCR
+**Architecture:** Separated `frontend/` (React 19, Vite 8, Recharts 3) + `backend/` (Express 5, Node `v24.13.1`, Groq `openai/gpt-oss-120b`, Transformers.js `Xenova/paraphrase-multilingual-MiniLM-L12-v2`, Tesseract.js OCR) + Supabase PostgreSQL 17 (`27` public tables, `pgvector` `0.8.2`, Auth/RLS, private Storage bucket `student-documents`).
 
 > **Security Note:** Zero API keys, JWTs, passwords, `.env` contents, or private user emails appear in this report.
 
-## 1. Repository Cleanup & Security Audit
+## 1. Restructuring, Cleanup & Security Audit
 
-- **Recoverable backup created outside repo:** `closure-backup-20261229` (`21` files backed up before deleting obsolete artifacts).
-- **Obsolete files removed locally (`21`):** 3 superseded ZIP archives, 7 superseded pre-RAG screenshots, 3 duplicate markdown copies from `submission/`, and 8 files from redundant workspace-root `proof/` (fresh screenshots moved to `docs/screenshots/`, Postman log to `docs/rag-postman-results.txt`, `AI_ARCHITECTURE.md` to `docs/`).
-- **Unused dependencies:** Frontend **`0`**, Backend **`0`**.
-- **Secret scan:** **`0` hits** across `99` scanned source files (14 regex rules incl. `gsk_`, `sb_secret_`, `sb_publishable_`, JWT, `gh*_`, Postgres URI creds, private key blocks, non-placeholder env values, and personal email domains). Git history file diffs: **`0` hits** (the author email domain appeared solely in Git commit author headers across 3 commits).
-- **Dependency audit (`npm audit --omit=dev`):**
-  - Frontend: **`0` vulnerabilities**
-  - Backend: **`1 high` (`xlsx@0.18.5`)** — GHSA-4r6h-8v6p-xvw6 & GHSA-5pgg-2g8v-p4x9 (no fix published on npm registry; did not run `npm audit fix --force`). Mitigated by `cellFormula: false`, `5,000`-row cap, `20 MB` upload cap, auth, and rate limiting.
-- **Supabase Security Advisor:** **`0` new findings** on `rag_documents`, `rag_chunks`, triggers, or `match_rag_chunks` (2 pre-existing advisories: `public.is_admin()` callable by `authenticated` for RLS, and leaked-password protection disabled on Free Auth).
-- **Database state:** `students: 10`, `profiles: 2`, `rag_docs: 0`, `rag_chunks: 0` (no leftover QA test rows).
+- **Frontend / Backend Separation:** Relocated frontend sources, config, manifests, lockfile, `.env*`, and `node_modules/` into standalone `frontend/`; kept `backend/` independently runnable with its own manifest, lockfile, `.env*`, and scripts; added optional root convenience `package.json`.
+- **Backup & Cleanup:** Created recoverable backup outside the repo prior to restructuring. Removed obsolete prior ZIP archives, old root `dist/`, and 5 superseded `2026-12-29` screenshots in `docs/screenshots/`.
+- **Supabase Live Migration (`urxhrcduzblhscgttmbz`, `ap-south-1`):** Applied `supabase/migrations/20261230_expand_sis_schema.sql` (23 new tables + RLS + `is_faculty()`/`is_staff()` + private `student-documents` bucket `10 MB` cap) and repeatable `supabase/seed.sql`. Preserved all `10` legacy student rows (IDs `1..10`) alongside `6` synthetic students (`16` total).
+- **Supabase Security Advisor:** Expected pattern only — `public.is_admin()`, `public.is_faculty()`, and `public.is_staff()` executable by `authenticated` for RLS policies (zero `anon` access), plus pre-existing Free Auth leaked-password protection warning.
+- **Dependency Audit (`npm audit --omit=dev`):**
+  - `frontend/`: **`0` vulnerabilities**
+  - `backend/`: **`1 high` (`xlsx@0.18.5`)** — GHSA-4r6h-8v6p-xvw6 & GHSA-5pgg-2g8v-p4x9 (no fix published on npm; mitigated via `cellFormula: false`, `5,000`-row cap, `20 MB` upload cap, auth, and rate limiting).
+- **Database State After QA:** `students: 16`, `profiles: 3` (pre-existing only — zero leftover QA accounts), `departments: 3`, `courses: 3`, `subjects: 5`, `faculty: 4`, `attendance_sessions: 6`, `attendance_records: 18`, `assessments: 3`, `marks: 9`, `assignments: 3`, `timetable_entries: 8`, `academic_events: 4`, `announcements: 3`, `fee_records: 5`, `payment_records: 3`, `student_documents: 0`, `storage.objects (student-documents): 0`.
 
-## 2. Final Build & Lint Verification
+## 2. Unit Tests, Lint & Production Build
 
 | Check | Result | Details |
 |---|---|---|
-| `npm run lint` (`oxlint`) | **PASS (0 errors, 1 warning)** | 59 files, 104 rules (`172 ms`). Single pre-existing warning: `src/context/AuthContext.jsx:510` (`only-export-components` on `useAuth`). |
-| `npm run build` (`vite build`) | **PASS** | 2,557 modules in `1.32 s`; `dist/assets/index-D6F4breb.css` (`66.72 kB`), `dist/assets/index-9uJf9tnJ.js` (`789.88 kB`). |
+| `backend/` `npm test` (`node --test`) | **PASS (6 / 6)** | CSV formula neutralization, CRLF CSV formatting, attendance Late/Excused rules, grade/GPA math (incl. missing subjects), decimal money rounding, strict positive ID parsing (`575 ms`). |
+| `backend/` syntax check (`node -c`) | **PASS** | Verified across all backend `.js` modules. |
+| `frontend/` `npm run lint` (`oxlint`) | **PASS (0 errors, 30 warnings)** | 48 files, 104 rules (`663 ms`). Advisory React Compiler warnings (`set-state-in-effect`, `purity`, pre-existing `only-export-components`). |
+| `frontend/` `npm run build` (`vite build`) | **PASS** | 3,171 modules in `3.17 s`; `dist/assets/index-Dl3CcC72.css` (`94.98 kB`), `dist/assets/index-BBGLF4Z1.js` (`1,549.71 kB`). |
 
-## 3. Final Closure End-to-End QA (`final-closure-qa.mjs`)
+## 3. End-to-End API, 3-Role RBAC, Storage, AI, RAG & Browser QA (`sis-full-qa.mjs`)
 
-Executed against live `http://localhost:3000` (Express) and `http://localhost:5173` (Vite proxy) with a disposable Admin account deleted in `finally` (`CLEANED_FINAL_QA=true`):
+Executed against live `http://localhost:3000` (Express) and `http://localhost:5173` (Vite proxy) using disposable Admin, Faculty, and Student accounts deleted in `finally` (`CLEANED_SIS_QA=true`):
 
-| Check | Result | Observed |
-|---|---|---|
-| `GET /` health check | **PASS** | `HTTP 200` |
-| `GET /students` via Vite proxy | **PASS** | `HTTP 200`, `10` rows |
-| `POST /students` create | **PASS** | `HTTP 201`, ID `25` |
-| `POST /students` duplicate email | **PASS** | `HTTP 409` |
-| `PUT /students/:id` update | **PASS** | `HTTP 200` |
-| `DELETE /students/:id` delete | **PASS** | `HTTP 200` |
-| `GET` deleted student | **PASS** | `HTTP 404` |
-| Dashboard loads 10 cards | **PASS** | `10` cards (`01-dashboard.png`) |
-| Search & List view filter | **PASS** | `"Leanne"` → `1` row (`02-student-management.png`) |
-| Normal AI Chatbot (`/chatbot`) | **PASS** | Answered live DB count `10` (`03-normal-ai-chatbot.png`) |
-| Separate RAG history (`/rag`) | **PASS** | Clean empty RAG panel (`04-rag-workspace.png`) |
-| RAG multi-doc answer & citations | **Visual PASS / script check `FAIL`** | Screenshot `05-rag-answer-with-citations.png` confirms all 3 grounded facts & inline citations (`INR 42 Lakhs [1]`, `INR 1,200,000 [4]`, `under 250 milliseconds [3]` across PDF, XLSX, PPTX). Script regex returned false due to DOM timing/character matching; visual evidence confirmed pass. |
-| Mobile RAG (`390×844` @2x) | **PASS** | `{"w":390,"sw":390}` zero horizontal overflow; shortened placeholder fits cleanly on 1 line (`06-mobile-view.png`) |
-| Browser console errors | **PASS** | `0` (`[]`) |
+**Result: 33 / 33 passed (0 failed)**
 
-## 4. Prior Verified Suites Preserved (2026-12-29 / 2026-12-23)
+- **Unauthenticated guards (4/4):** `/api/departments`, `/api/analytics/overview`, `/api/fees`, `/api/audit` → `HTTP 401`.
+- **Student RBAC boundaries (4/4):** `/api/audit`, `POST /students`, `POST /api/fees`, `PUT /api/settings/low_attendance_threshold` → `HTTP 403`.
+- **Faculty RBAC boundaries (6/6):** `GET /auth/me` returned `user.role: "faculty"`, `GET /students` `200`, `GET /api/fees`, `/api/documents`, `/api/audit`, `POST /students` → `HTTP 403`.
+- **Student Directory & CSV (6/6):** Paginated `GET /students?paginated=true` via Vite proxy (`total=16`), backward-compatible plain-array `GET /students` (`len=16`), create w/ `register_number`, archive, restore, formula-injection neutralized CSV export (`=TEST` escaped).
+- **Analytics, Search, Transcripts, Fees, Storage, Audit (11/11):**
+  - `GET /api/analytics/overview`: `activeStudents: 16`, `totalDepartments: 3`, `totalFaculty: 4`, `averageAttendance: 76.47`, `pendingAssignments: 2`, `upcomingExams: 1`, `averageScorePct: 79.78`, `assignmentCompletionRate: 50`.
+  - `GET /api/analytics/insights`: deterministic rule-based signals (`count=26`).
+  - `GET /api/search?q=Aarav`, `GET /api/notifications`, `GET /api/marks/transcript/:id` (`cgpa=9.27`), `GET /api/attendance/summary`.
+  - `GET /api/fees/summary`: `due: 180000`, `paid: 75000`, `bal: 105000`.
+  - Private Storage `student-documents`: upload (`201`), `120 s` signed URL download (`200`), delete (`200`), `GET /api/audit` (`count=14`).
+- **Browser & Mobile Checks (2/2):**
+  - Mobile `390×844` @2x dashboard: `w=390`, `sw=390`, header `hdrScrollW=390`, `hdrClientW=390`, `maxBtnRight=378` (zero horizontal overflow or clipping).
+  - App browser console errors: **`0` (`[]`)**.
 
-- **Live RAG Evaluation (`tests/rag/evaluate-rag.mjs`, 2026-12-29):** **27 / 27 passed** (15 valid formats incl. PDF, DOCX, XLSX, PPTX, CSV, JSON, XML, YAML, HTML script-strip, PY, RTF, OCR PNG; `.exe`/`.env` `415`; duplicate `409`; corrupted/empty `failed`; cross-user API+RLS isolation; Tamil cross-lingual query; multi-doc conflicting deadlines; single-doc scope refusal; prompt-injection refusal; delete cascade; `/chat/status` & `/students` regressions).
-- **RAG Postman Collection (`postman/RAG-API.postman_collection.json`, 2026-12-29):** **9 / 9 passed** via local Node HTTP runner (`docs/rag-postman-results.txt`; Postman Desktop & Newman CLI not installed).
-- **Auth/RBAC/RLS Suite (2026-12-23):** **41 / 42 passed** (`resetPasswordForEmail` rejected RFC-reserved `@example.com`; real inbox round-trip remains manual).
+## 4. Bugs Caught & Fixed During Visual / QA Inspection
 
-## 5. Final Screenshots (`docs/screenshots/`)
+1. **`FeesPage.jsx` field mismatch:** UI read `amount_paid` instead of backend `total_paid`, showing `0.00` paid and full `180,000.00` balance. Fixed to read `total_paid` and `balance` (`75,000.00` paid, `105,000.00` outstanding).
+2. **`AttendancePage.jsx` endpoint & summary key mismatch:** UI requested `/api/attendance/sessions/:id` (`404`) instead of `/api/attendance/sessions/:id/records`, and read `bySubject`/`byStudent` instead of `subjectWise`/`studentWise` + `countedTotal`. Fixed (`Subjects Tracked: 3`, `Below 75% Alert: 1`, zero `404`s).
+3. **`MarksPage.jsx` default student:** Defaulted to legacy student #1 (ungraded), displaying `Unavailable`. Updated to select the first student with recorded marks (`GPA 6.27`, `CGPA 6.27`, `3` graded subjects).
+4. **Recharts blank initial frames (`Dashboard.jsx`, `AnalyticsPage.jsx`, `AttendancePage.jsx`):** Disabled entrance animation (`isAnimationActive={false}`) so bar, pie, area, and line charts render immediately.
+5. **Dashboard KPI layout & RAG Study Tools pills:** Changed 6-KPI row to symmetric 3×2 grid (`.sis-kpi-grid--3`), aligned timetable section badge inline (`align-self: flex-start`), and wrapped all 10 RAG Study Tools pills cleanly into 2 visible rows.
+6. **Mobile `390 px` topbar overlap:** Collapsed `Quick search…` label/`Ctrl+K` hint to an icon button and hid the duplicate topbar role pill on `<= 640 px` (role remains in sidebar footer and profile menu).
+7. **Earlier integration catches:** Fixed `studentApi.js` dropping `'faculty'` role to `null`, and wired `action` end-to-end across `ragApi.js`, `RagWorkspace.jsx`, and `ragController.js` for all 10 Study Tools.
 
-1. `01-dashboard.png` (`1920×1080`, `157,403` bytes)
-2. `02-student-management.png` (`1920×1080`, `85,746` bytes)
-3. `03-normal-ai-chatbot.png` (`1920×1080`, `72,096` bytes)
-4. `04-rag-workspace.png` (`1920×1080`, `144,197` bytes)
-5. `05-rag-answer-with-citations.png` (`1920×1080`, `195,914` bytes)
-6. `06-mobile-view.png` (`390×844` @2x, `163,303` bytes)
+## 5. Fresh Final Screenshots (`docs/screenshots/`)
 
-## 6. Known Limitations
+1. `01-dashboard.png` — 3×2 KPIs + rendered Recharts bar & donut charts
+2. `02-students-directory.png` — paginated SIS directory with filters & actions
+3. `03-student-profile.png` — Aarav Nair (`REG2026-001`) profile & attendance summary
+4. `04-attendance.png` — live marking panel (`76.5%`, `6` sessions, `3` subjects, `1` alert)
+5. `05-marks-grades.png` — bulk marks entry & computed GPA/CGPA (`6.27`)
+6. `06-assignments.png` — published assignments & overdue/pending badges
+7. `07-timetable.png` — weekly Mon–Sat schedule with compact section badges
+8. `08-analytics.png` — filtered academic analytics charts & metrics
+9. `09-reports.png` — report preview & formula-safe CSV export
+10. `10-fees.png` — demo fee summary (`180,000.00` billed, `75,000.00` paid, `105,000.00` balance)
+11. `11-normal-ai-chatbot.png` — live Groq tool call answering `16` registered students
+12. `12-rag-study-tools.png` — all 10 wrapped Study Tools pills + grounded Flashcards table w/ `[1]` citations
+13. `13-mobile-view.png` — crisp `390×844` @2x dashboard & non-clipping header
+
+## 6. Prior Verified Suites Preserved
+
+- **Live RAG Evaluation (`tests/rag/evaluate-rag.mjs`, 2026-12-29):** **27 / 27 passed** (15 valid formats, `.exe`/`.env` `415`, duplicate `409`, corrupted/empty handling, RLS isolation, Tamil cross-lingual query, multi-doc citations, prompt-injection refusal, delete cascade).
+- **RAG Postman Collection (`postman/RAG-API.postman_collection.json`, 2026-12-29):** **9 / 9 passed** via local Node HTTP runner (`docs/rag-postman-results.txt`).
+- **Auth/RBAC/RLS Suite (2026-12-23):** **41 / 42 passed** (RFC-reserved `@example.com` rejected by Supabase password-reset email).
+
+## 7. Known Limitations
 
 - `xlsx@0.18.5` high advisory (no npm fix published; mitigated as noted in Section 1).
 - Groq free tier: `8,000 TPM` / `100 RPD` on `openai/gpt-oss-120b`.
-- Postman Desktop / Newman CLI not installed (verified via local Node HTTP runner).
-- Un-fixture-tested implemented formats: `.odt`, `.odp`, `.xls`, `.tsv`; legacy `.doc`/`.ppt` and encrypted files are unsupported.
-- Live inbox email verification / password-reset round-trip requires a real email address.
-- 8-column List View table scrolls horizontally inside its `1120 px` container wrapper to reach the rightmost Edit/Delete buttons.
-- Temporary `Demo Guest` Admin account (`demo.guest.1798095373120@example.com`) created during earlier user-requested preview remains in Supabase Auth (`profiles: 2`) until deleted if no longer needed.
+- Postman Desktop / Newman CLI not installed locally.
+- Live email verification / password-reset inbox round-trip requires a real non-`@example.com` email address.
+- Synthetic demo data only: fee records and payments are strictly for demonstration.
+- Two prior demo Admin test accounts remain in Supabase Auth (`profiles: 3`) until manually removed if no longer needed.
