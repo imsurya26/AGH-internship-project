@@ -85,6 +85,14 @@ export default function App() {
             }
           />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route
+            path="/guest"
+            element={
+              <main className="smd-main smd-container">
+                <Dashboard isGuest />
+              </main>
+            }
+          />
 
           {/* Overview */}
           <Route path="/dashboard" element={<ProtectedPage showFloatingAssistant><Dashboard /></ProtectedPage>} />

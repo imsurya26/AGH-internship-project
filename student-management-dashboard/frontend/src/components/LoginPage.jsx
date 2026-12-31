@@ -264,6 +264,9 @@ export default function LoginPage() {
           {isSubmitting && <span className="smd-spinner" aria-hidden="true" />}
           <span>{isSubmitting ? 'Signing in…' : 'Sign in'}</span>
         </button>
+        <Link to="/guest" className="smd-btn smd-btn--secondary smd-btn--block" style={{ textDecoration: 'none' }}>
+          Continue as guest
+        </Link>
       </form>
     </AuthLayout>
   );

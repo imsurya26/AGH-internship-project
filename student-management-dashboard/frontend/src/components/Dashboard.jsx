@@ -34,6 +34,7 @@ import {
   YAxis,
 } from 'recharts';
 import { useAuth } from '../context/AuthContext';
+import { dashboardDemoData } from './dashboardDemoData';
 import {
   apiFetch,
   getAnalyticsInsights,
@@ -278,13 +279,15 @@ function getBadgeClass(severity) {
   return 'sis-badge sis-badge--info';
 }
 
-export default function Dashboard() {
+export default function Dashboard({ isGuest = false }) {
   const { profile, role, isAdmin, isFaculty, isStaff } = useAuth();
   const effectiveIsFaculty = Boolean(isFaculty || role === 'faculty');
   const effectiveIsStaff = Boolean(isStaff || isAdmin || effectiveIsFaculty);
 
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [liveData, setData] = useState(null);
+  const [isLoading, setLoading] = useState(true);
+  const data = isGuest ? dashboardDemoData : liveData;
+  const loading = !isGuest && isLoading;
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -415,18 +418,24 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
+    if (isGuest) {
+      return;
+    }
     const controller = new AbortController();
     loadDashboard(controller.signal);
     return () => controller.abort();
-  }, [loadDashboard]);
+  }, [isGuest, loadDashboard]);
 
   const greetingName = profile?.full_name?.trim() || profile?.email?.split('@')[0] || 'there';
+  const welcomeMessage = effectiveIsStaff
+    ? `Welcome back, ${greetingName}. Real-time metrics computed directly from your SIS database.`
+    : `Welcome back, ${greetingName}. Your academic overview, announcements, and deadlines.`;
 
   const kpiCards = [
     {
-      label: effectiveIsStaff ? 'Active Students' : 'Linked Record',
+      label: isGuest || effectiveIsStaff ? 'Active Students' : 'Linked Record',
       value: data?.kpis.activeStudents ?? '—',
-      note: effectiveIsStaff ? 'Non-archived enrollments' : 'Active profile count',
+      note: isGuest || effectiveIsStaff ? 'Non-archived enrollments' : 'Active profile count',
       icon: Users,
     },
     {
@@ -469,66 +478,74 @@ export default function Dashboard() {
         <div className="sis-page-head__copy">
           <h1 className="sis-page-head__title">Academic Dashboard</h1>
           <p className="sis-page-head__subtitle">
-            {effectiveIsStaff
-              ? `Welcome back, ${greetingName}. Real-time metrics computed directly from your SIS database.`
-              : `Welcome back, ${greetingName}. Your academic overview, announcements, and deadlines.`}
+            {isGuest ? 'Guest mode · Read-only preview with sample data.' : welcomeMessage}
           </p>
         </div>
 
         <div className="sis-page-head__actions sis-no-print">
-          <button
-            type="button"
-            className="smd-btn smd-btn--secondary smd-btn--sm"
-            onClick={() => loadDashboard()}
-            disabled={loading}
-          >
-            <RefreshCw size={15} aria-hidden="true" />
-            <span>Refresh</span>
-          </button>
-          <Link to="/analytics" className="smd-btn smd-btn--secondary smd-btn--sm" style={{ textDecoration: 'none' }}>
-            <BarChart3 size={15} aria-hidden="true" />
-            <span>Full analytics</span>
-          </Link>
-          {isAdmin && (
-            <Link to="/students" className="smd-btn smd-btn--primary smd-btn--sm" style={{ textDecoration: 'none' }}>
-              <UserPlus size={15} aria-hidden="true" />
-              <span>Manage students</span>
+          {isGuest ? (
+            <Link to="/login" className="smd-btn smd-btn--secondary smd-btn--sm" style={{ textDecoration: 'none' }}>
+              Back to sign in
             </Link>
-          )}
-          {!effectiveIsStaff && (
-            <Link to="/students/me" className="smd-btn smd-btn--primary smd-btn--sm" style={{ textDecoration: 'none' }}>
-              <UserCircle size={15} aria-hidden="true" />
-              <span>My profile</span>
-            </Link>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="smd-btn smd-btn--secondary smd-btn--sm"
+                onClick={() => loadDashboard()}
+                disabled={loading}
+              >
+                <RefreshCw size={15} aria-hidden="true" />
+                <span>Refresh</span>
+              </button>
+              <Link to="/analytics" className="smd-btn smd-btn--secondary smd-btn--sm" style={{ textDecoration: 'none' }}>
+                <BarChart3 size={15} aria-hidden="true" />
+                <span>Full analytics</span>
+              </Link>
+              {isAdmin && (
+                <Link to="/students" className="smd-btn smd-btn--primary smd-btn--sm" style={{ textDecoration: 'none' }}>
+                  <UserPlus size={15} aria-hidden="true" />
+                  <span>Manage students</span>
+                </Link>
+              )}
+              {!effectiveIsStaff && (
+                <Link to="/students/me" className="smd-btn smd-btn--primary smd-btn--sm" style={{ textDecoration: 'none' }}>
+                  <UserCircle size={15} aria-hidden="true" />
+                  <span>My profile</span>
+                </Link>
+              )}
+            </>
           )}
         </div>
       </div>
 
       {/* Quick Actions */}
-      <div className="sis-tag-row sis-no-print" aria-label="Quick actions">
-        {effectiveIsStaff && (
-          <>
-            <Link to="/attendance" className="smd-btn smd-btn--secondary smd-btn--sm" style={{ textDecoration: 'none' }}>
-              <ClipboardCheck size={14} aria-hidden="true" />
-              <span>Mark attendance</span>
-            </Link>
-            <Link to="/marks" className="smd-btn smd-btn--secondary smd-btn--sm" style={{ textDecoration: 'none' }}>
-              <Award size={14} aria-hidden="true" />
-              <span>Enter marks</span>
-            </Link>
-            <Link to="/announcements" className="smd-btn smd-btn--secondary smd-btn--sm" style={{ textDecoration: 'none' }}>
-              <Megaphone size={14} aria-hidden="true" />
-              <span>Announcements</span>
-            </Link>
-          </>
-        )}
-        <Link to="/chatbot" className="smd-btn smd-btn--secondary smd-btn--sm" style={{ textDecoration: 'none' }}>
-          <MessageSquare size={14} aria-hidden="true" />
-          <span>AI chatbot</span>
-        </Link>
-      </div>
+      {!isGuest && (
+        <div className="sis-tag-row sis-no-print" aria-label="Quick actions">
+          {effectiveIsStaff && (
+            <>
+              <Link to="/attendance" className="smd-btn smd-btn--secondary smd-btn--sm" style={{ textDecoration: 'none' }}>
+                <ClipboardCheck size={14} aria-hidden="true" />
+                <span>Mark attendance</span>
+              </Link>
+              <Link to="/marks" className="smd-btn smd-btn--secondary smd-btn--sm" style={{ textDecoration: 'none' }}>
+                <Award size={14} aria-hidden="true" />
+                <span>Enter marks</span>
+              </Link>
+              <Link to="/announcements" className="smd-btn smd-btn--secondary smd-btn--sm" style={{ textDecoration: 'none' }}>
+                <Megaphone size={14} aria-hidden="true" />
+                <span>Announcements</span>
+              </Link>
+            </>
+          )}
+          <Link to="/chatbot" className="smd-btn smd-btn--secondary smd-btn--sm" style={{ textDecoration: 'none' }}>
+            <MessageSquare size={14} aria-hidden="true" />
+            <span>AI chatbot</span>
+          </Link>
+        </div>
+      )}
 
-      {error && (
+      {!isGuest && error && (
         <div className="smd-banner smd-banner--error" role="alert">
           <div className="smd-banner__content">
             <AlertCircle size={18} aria-hidden="true" />
@@ -537,7 +554,7 @@ export default function Dashboard() {
         </div>
       )}
 
-      {notice && (
+      {!isGuest && notice && (
         <div className="sis-disclaimer sis-disclaimer--info" role="status">
           <Info size={17} aria-hidden="true" />
           <span>{notice}</span>
@@ -746,18 +763,22 @@ export default function Dashboard() {
               Deterministic threshold alerts explaining why each signal was triggered.
             </p>
           </div>
-          <Link to="/analytics" className="smd-btn smd-btn--secondary smd-btn--sm" style={{ textDecoration: 'none' }}>
-            Inspect all insights
-          </Link>
+          {!isGuest && (
+            <Link to="/analytics" className="smd-btn smd-btn--secondary smd-btn--sm" style={{ textDecoration: 'none' }}>
+              Inspect all insights
+            </Link>
+          )}
         </div>
 
-        <div className="sis-disclaimer">
-          <AlertTriangle size={17} aria-hidden="true" />
-          <span>
-            Human review required: these alerts are rule-based summaries from current database
-            records and must never be used for automated grading or disciplinary decisions.
-          </span>
-        </div>
+        {!isGuest && (
+          <div className="sis-disclaimer">
+            <AlertTriangle size={17} aria-hidden="true" />
+            <span>
+              Human review required: these alerts are rule-based summaries from current database
+              records and must never be used for automated grading or disciplinary decisions.
+            </span>
+          </div>
+        )}
 
         {loading ? (
           <p className="sis-muted">Evaluating insights…</p>
@@ -789,7 +810,7 @@ export default function Dashboard() {
                     <strong>Suggested review:</strong> {insight.action}
                   </p>
                 )}
-                {insight.link && (
+                {!isGuest && insight.link && (
                   <div>
                     <Link to={insight.link} className="smd-btn smd-btn--secondary smd-btn--sm" style={{ textDecoration: 'none' }}>
                       Open records
@@ -810,9 +831,11 @@ export default function Dashboard() {
               <h2 className="sis-panel__title">Recent Announcements</h2>
               <p className="sis-panel__subtitle">Latest campus and department notices</p>
             </div>
-            <Link to="/announcements" className="smd-btn smd-btn--secondary smd-btn--sm" style={{ textDecoration: 'none' }}>
-              View all
-            </Link>
+            {!isGuest && (
+              <Link to="/announcements" className="smd-btn smd-btn--secondary smd-btn--sm" style={{ textDecoration: 'none' }}>
+                View all
+              </Link>
+            )}
           </div>
 
           {loading ? (
@@ -850,9 +873,11 @@ export default function Dashboard() {
               <h2 className="sis-panel__title">Upcoming Deadlines</h2>
               <p className="sis-panel__subtitle">Scheduled assignments and exams</p>
             </div>
-            <Link to="/calendar" className="smd-btn smd-btn--secondary smd-btn--sm" style={{ textDecoration: 'none' }}>
-              Open calendar
-            </Link>
+            {!isGuest && (
+              <Link to="/calendar" className="smd-btn smd-btn--secondary smd-btn--sm" style={{ textDecoration: 'none' }}>
+                Open calendar
+              </Link>
+            )}
           </div>
 
           {loading ? (
@@ -881,9 +906,11 @@ export default function Dashboard() {
                     return (
                       <tr key={entry.id || `${entry.title}-${entry.date}`}>
                         <td>
-                          <Link to={linkPath} style={{ color: 'var(--color-ink)', fontWeight: 600, textDecoration: 'none' }}>
-                            {entry.title}
-                          </Link>
+                          {isGuest ? entry.title : (
+                            <Link to={linkPath} style={{ color: 'var(--color-ink)', fontWeight: 600, textDecoration: 'none' }}>
+                              {entry.title}
+                            </Link>
+                          )}
                         </td>
                         <td>
                           <span className={typeLabel.toLowerCase() === 'exam' ? 'sis-badge sis-badge--danger' : 'sis-badge sis-badge--warning'}>
