@@ -123,7 +123,7 @@ export default function ProfileSettingsPage({ defaultTab = 'profile' }) {
     setFeedback(null);
     try {
       await apiFetch('/api/profile', {
-        method: 'PATCH',
+        method: 'PUT',
         body: { full_name: trimmed },
         accessToken,
       });
