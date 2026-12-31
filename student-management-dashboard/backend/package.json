@@ -12,6 +12,9 @@
   "author": "",
   "license": "ISC",
   "type": "commonjs",
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "@huggingface/transformers": "^4.4.0",
     "@supabase/supabase-js": "^2.121.0",

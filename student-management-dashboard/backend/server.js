@@ -13,16 +13,28 @@ const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
-const HOST = '127.0.0.1';
+const HOST = process.env.HOST || (process.env.RENDER ? '0.0.0.0' : '127.0.0.1');
 
-// Explicit CORS allowlist limits browser access to known local frontend origins.
+if (process.env.RENDER || process.env.TRUST_PROXY === '1') {
+  app.set('trust proxy', 1);
+}
+
+// Explicit CORS allowlist limits browser access to known frontend origins.
+// Additional comma-separated origins can be supplied via CORS_ORIGINS in production.
 // Requests without an Origin header (Postman, curl, Vite dev proxy) are allowed.
-const ALLOWED_ORIGINS = [
-  'http://localhost:5173',
-  'http://127.0.0.1:5173',
-  'http://localhost:4173',
-  'http://127.0.0.1:4173',
-];
+const EXTRA_ORIGINS = (process.env.CORS_ORIGINS || '')
+  .split(',')
+  .map((value) => value.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+const ALLOWED_ORIGINS = Array.from(
+  new Set([
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'http://localhost:4173',
+    'http://127.0.0.1:4173',
+    ...EXTRA_ORIGINS,
+  ])
+);
 
 // Middleware executes in registration order before matching route handlers run.
 app.use(
